@@ -1,6 +1,17 @@
 # gyldan-grow-list design
 
-Status: 16 November 2026. Design for the first implementation. Requirements
+Status: 17 November 2026. The selected representation is now the
+[immutable-branch and radix-slot design](IMMUTABLE_BRANCH_RADIX_SLOTS.md).
+The implemented architecture, public interfaces and search algorithm are in
+[API.md](API.md). The implementation is header-only and includes a shared
+radix-slot binding with real stored references, not the probe's token directory.
+That decision supersedes the copied-directory, growing-chunk representation
+below. The remaining text is retained as the earlier design baseline; it is
+not authorization to implement the superseded representation. Public behavior
+and failure guarantees remain applicable unless explicitly reconciled in the
+decision record.
+
+Earlier status: 16 November 2026. Design for the first implementation. Requirements
 are authoritative; new API spelling and the choices identified below are
 design proposals. This is documentation, not a claim that code or benchmarks
 have been run.

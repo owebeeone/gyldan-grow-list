@@ -1,6 +1,13 @@
 # gyldan-grow-list: requirements
 
-Status: 16 November 2026. Requirements, with proposed interfaces. A signature
+Status: 17 November 2026. Implemented using the selected
+[immutable-branch and radix-slot representation](IMMUTABLE_BRANCH_RADIX_SLOTS.md).
+The representation and dependency clauses below are reconciled with that
+decision. [API.md](API.md) specifies the implemented interfaces, provider binding,
+cost bounds and lifetimes. The proposed interface block at the end is retained
+as historical context and is superseded by API.md.
+
+Earlier status: 16 November 2026. Requirements, with proposed interfaces. A signature
 marked *proposed* is a starting point, not a decision.
 
 ## Purpose
@@ -14,10 +21,11 @@ gyldan-grow-list is two structures for data that is only ever added to:
 
 ## Where it sits
 
-- **Uses:** [gyldan-store](../../gyldan-store/dev-docs/REQUIREMENTS.md), and
+- **Uses:** [gyldan-store](../../gyldan-store/dev-docs/REQUIREMENTS.md),
   [gyldan-base](../../gyldan-base/dev-docs/REQUIREMENTS.md) directly, for
   typed numbers, the plain-value rule, the numbers with a fixed byte order
-  and the shared error. Nothing else of gyldan.
+  and the shared error, and [gyldan-radix-map](../../gyldan-radix-map/dev-docs/API.md)
+  for the default slot binding. No concrete generations/object-table provider.
 - **Used by:** [gyldan-engine](../../gyldan-engine/dev-docs/REQUIREMENTS.md).
   See [the repository map](../../dev-docs/repo-map.md).
 - **Rules for the code:**
@@ -30,13 +38,15 @@ gyldan-grow-list is two structures for data that is only ever added to:
 - **GROW-1.** Both structures take the store as a template parameter and take
   their pointer types from it. They name no particular pointer, table,
   segment or generation.
-- **GROW-2.** They build and run, with their tests, on gyldan-store and
-  gyldan-base alone.
+- **GROW-2.** They build and run on base/store plus the supplied slot binding.
+  The default binding additionally requires radix-map; it requires no production
+  files, segments, generations or object-table implementation.
 - **GROW-3.** Every operation takes the transaction it is done in.
-- **GROW-4.** A list is reached by one reference, to its head. The head is a
-  copied object. The entries are in chunks. A chunk that no append can add to
-  any more is a fixed object and never moves; what the last chunk is while it
-  has room follows open decision 1.
+- **GROW-4.** A list is reached by one typed reference to its copied head. It
+  explicitly belongs to a shared slot domain. Grow-list branches are immutable
+  fixed allocations with reserved child IDs; one logical entry occupies each
+  data leaf. Small plain values are inline radix data; other values have fixed
+  typed payloads. No copied directory or growing data chunk is required.
 - **GROW-5.** Every number a list keeps in its head, in its index of chunks
   or beside the entries of a chunk (a length, an entry size, a shape) is held
   in gyldan-base's numbers with a fixed byte order, which is big-endian
@@ -60,8 +70,8 @@ gyldan-grow-list is two structures for data that is only ever added to:
   steps that grows with the logarithm of the length.
 - **GROW-16.** A short list is small. A list of one entry does not cost the
   space of a chunk sized for thousands.
-- **GROW-17.** The shape of the chunks (how large the first is, and how large
-  they grow) is a parameter.
+- **GROW-17.** Immutable branch width is a creation parameter; entry leaves
+  contain a single logical value. Shape never changes after creation.
 - **GROW-18.** An entry is written before it is counted, and a list is never
   read past its length.
 - **GROW-19.** An append never writes into memory that a published
@@ -95,8 +105,9 @@ gyldan-grow-list is two structures for data that is only ever added to:
   entries the transaction appends to that list.
 - **GROW-31.** For the same sequence of operations each structure makes the
   same calls to the store.
-- **GROW-32.** Two lists never share chunks. A list belongs to one reference.
-- **GROW-33.** An entry that is a reference is held in the chunk in the
+- **GROW-32.** Two lists have independent heads, branches and entry slots.
+  Their ID namespace/radix domain is intentionally shared by the owner.
+- **GROW-33.** An entry that is a reference is held in its payload in the
   reference's stored form. It is given to the list, and read back from it, in
   the runtime form. A null reference is an entry like any other (STORE-17).
 - **GROW-34.** An entry, a key or a value that needs a stricter alignment than
@@ -119,27 +130,24 @@ gyldan-grow-list is two structures for data that is only ever added to:
   that grows with the logarithm of the length.
 - **GROW-43.** Reading the entry at an index at or past the view's length is
   refused with a named error.
-- **GROW-44.** A transaction reads each entry it holds at one place for as
-  long as that transaction is held. Whether a later transaction reads the
-  same entry at the same place follows open decision 1.
+- **GROW-44.** A published transaction reads an entry at one place for that
+  transaction's lifetime. Open borrows follow GROW-41. Inline entries may move
+  between transaction versions of radix leaves; immutable external payloads
+  retain their allocation. Neither is an invitation to mutate published bytes.
 - **GROW-45.** A view through a null reference, or of a list the transaction
   does not have, is refused with the store's named reasons (STORE-14).
 
 ### Shapes and lengths
 
-- **GROW-50.** A shape gives the capacity of each chunk in turn: the first
-  holds the first size, each next one twice the one before up to the largest,
-  and every chunk after that the largest. A list of n entries therefore has a
-  number of chunks that grows with the logarithm of n while it is short, and
-  chunks of a bounded size when it is long.
-- **GROW-51.** The default shape for an entry type is four entries first,
-  growing to the largest power of two of entries that fits in 64 KiB, and
-  never fewer than four. For an entry of 16 bytes that is 4 and 4096.
-- **GROW-52.** A shape is refused with a named error unless both sizes are
-  powers of two, the first is no larger than the largest, and the largest is
-  no more than 2^32 entries.
-- **GROW-53.** A shape gives its two sizes and compares for equality. A view
-  reports the shape its list was created with.
+- **GROW-50.** Branches have a fixed width and implicit ordinal ranges.
+  Increasing list length may allocate new branches/root levels but never
+  changes a published branch. Child IDs can exist before their radix binding.
+- **GROW-51.** The initial branch-width default is 16; this is not a claim of
+  optimal memory for all workloads. There is no preallocated large data chunk.
+- **GROW-52.** Width must be a power of two from 2 through 256 inclusive;
+  impossible widths and exhausted size/ID arithmetic have named refusals.
+- **GROW-53.** BranchWidth compares for equality; a view reports its creation
+  width. Every internal level uses that width.
 - **GROW-54.** A list length says whether it holds a given index, and gives
   the index the next appended entry will take and the index of the last
   entry. The last index of an empty length is refused with a named error.
@@ -165,7 +173,7 @@ error of gyldan-base (BASE-61), each with one of its named reasons (BASE-63).
   definition and those four calls. It uses no counts and nothing else that
   only the test store has.
 
-## Interface (proposed)
+## Earlier interface proposal (superseded by API.md)
 
 Namespace `gyldan::grow_list`. `S` is the store.
 
@@ -304,7 +312,7 @@ All on the plain store and the test store.
   several shapes, the entry read at the index is the entry appended at it.
   Where an entry's chunk follows from the shape and the index alone (open
   decision 1), that arithmetic is checked for every such index (GROW-50).
-- Shapes and lengths: the default shape for a 16-byte entry is 4 and 4096;
+- Shapes and lengths: the default branch width is 16;
   each kind of shape GROW-52 refuses; a length's questions, iterating a
   length, and the last index of an empty length refused (GROW-54).
 - Many appends across chunk boundaries and across transactions, with every
@@ -333,8 +341,8 @@ All on the plain store and the test store.
 - A list with one entry in each chunk and hundreds of chunks, appended within
   transactions and across them, so that its index of chunks outgrows itself
   many times.
-- A list of tens of thousands of entries at the default shape, reaching
-  chunks of the largest size.
+- A list growing past 65,536 entries, exercising supported widths, root
+  growth and a newest-read count independent of directory/radix depth.
 - An abandoned transaction's appends are seen by no one, including the next
   transaction that appends to the same list.
 - After an abandoned transaction a history accepts keys below those the
@@ -357,7 +365,12 @@ undoing what is built first.
 - **Keeping the newest entries in the list's head,** so that GROW-14 needs no
   chunk at all. The first build meets GROW-14 without it.
 
-## Open decisions
+## Earlier chunk decision (superseded)
+
+The immutable-branch/radix-slot decision supersedes both alternatives below.
+Plain inline entries can move between transaction versions of radix leaves;
+published transaction borrows remain stable. External immutable payloads retain
+their allocation. There is no partial grow-list chunk to extend or copy.
 
 1. **How an append meets GROW-19.** A published transaction may hold a chunk
    that still has room. Either the last, partly full chunk is a copied
