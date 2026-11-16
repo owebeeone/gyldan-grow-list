@@ -91,8 +91,8 @@ The 256-append correctness fixture and its independent allocation-model check
 passed in both Debug and Release through GCI on all seven configured targets:
 
 - ARM64 Raspberry Pi / GCC 14.2;
-- Dabeest Windows x64 / MSVC 19.44;
-- Magenta Windows x64 / MSVC 19.33;
+- Windows 11 x64 / MSVC 19.44;
+- Windows 10 x64 / MSVC 19.33;
 - macOS ARM64 and x86_64 under Rosetta / Apple Clang 21;
 - WSL x86_64 / GCC 14.3 and Clang 18.
 

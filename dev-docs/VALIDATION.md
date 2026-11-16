@@ -13,8 +13,8 @@ both Debug and Release on every configured environment:
 | Target | Compiler / architecture | Result |
 | --- | --- | --- |
 | rpi | GCC 14.2, native ARM64 Debian | Passed |
-| win-x86 | MSVC 19.44, Windows x64 / Dabeest | Passed |
-| win-x86-magenta | MSVC 19.33, Windows x64 / Magenta | Passed |
+| win11-x64-ntfs | MSVC 19.44, Windows 11 x64 | Passed |
+| win10-x64-ntfs | MSVC 19.33, Windows 10 x64 | Passed |
 | macos-arm | Apple Clang 21, native ARM64 | Passed |
 | macos-x86 | Apple Clang 21, x86_64 under Rosetta | Passed |
 | wsl-gcc | GCC 14.3, WSL x86_64 | Passed |
