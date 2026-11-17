@@ -1,6 +1,7 @@
 #include <gyldan/grow_list/grow_history.h>
 #include <gyldan/store/plain_store.h>
 bool other_translation_unit();
+
 int main() {
     using S = gyldan::store::PlainStore;
     using History = gyldan::grow_list::GrowHistory<S, std::uint64_t, std::uint64_t>;

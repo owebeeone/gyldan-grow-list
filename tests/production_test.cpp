@@ -9,17 +9,27 @@
 namespace gl = gyldan::grow_list;
 namespace gs = gyldan::store;
 namespace gb = gyldan::base;
-template<class List, class Transaction> concept CanBorrowTemporary = requires(typename List::Ref ref) {
-    List::view(std::declval<Transaction>(), ref);
-};
-static void require(bool value) { if (!value) { throw std::runtime_error("grow-list check failed"); } }
+template <class List, class Transaction>
+concept CanBorrowTemporary =
+    requires(typename List::Ref ref) { List::view(std::declval<Transaction>(), ref); };
 
-template<class Error, class Reason, class Action> void refuses(Reason reason, Action&& action) {
-    try { action(); } catch (const Error& error) { require(error.fault() == reason); return; }
+static void require(bool value) {
+    if (!value) {
+        throw std::runtime_error("grow-list check failed");
+    }
+}
+
+template <class Error, class Reason, class Action> void refuses(Reason reason, Action &&action) {
+    try {
+        action();
+    } catch (const Error &error) {
+        require(error.fault() == reason);
+        return;
+    }
     throw std::runtime_error("expected named refusal");
 }
 
-template<class S> void basic() {
+template <class S> void basic() {
     using List = gl::GrowList<S, std::uint64_t>;
     using History = gl::GrowHistory<S, std::uint64_t, std::uint64_t>;
     S store;
@@ -48,7 +58,8 @@ template<class S> void basic() {
     }
     auto current = List::view(writer, list);
     for (std::uint64_t cutoff = 0; cutoff <= 260; ++cutoff) {
-        require(gb::NumberAccess::raw(current.partition_point([&](auto value) { return value < cutoff; })) == cutoff);
+        require(gb::NumberAccess::raw(
+                    current.partition_point([&](auto value) { return value < cutoff; })) == cutoff);
     }
     auto h = History::view(writer, history);
     require(!h.before(0));
@@ -76,31 +87,43 @@ static void failures() {
             auto domain = gl::RadixSlots<S>::create(tx);
             auto list = List::create(tx, domain, gl::BranchWidth::children(2));
             auto other = List::create(tx, domain);
-            for (std::uint64_t at = 0; at < initial; ++at) { List::append(tx, list, at); }
+            for (std::uint64_t at = 0; at < initial; ++at) {
+                List::append(tx, list, at);
+            }
             const auto snapshot = store.publish(std::move(tx));
             auto writer = store.begin();
             // Ensure this transaction already owns radix paths and has earlier
             // successful work that a failed operation must preserve.
             List::append(writer, other, std::uint64_t{999});
-            if (initial != 0) { List::append(writer, list, initial); }
+            if (initial != 0) {
+                List::append(writer, list, initial);
+            }
             const auto expected = initial == 0 ? 0 : initial + 1;
             store.fail_creation(gs::CreationOrdinal::of(failure));
             bool refused = false;
-            try { List::append(writer, list, expected); }
-            catch (const gs::AllocationRefused& error) {
+            try {
+                List::append(writer, list, expected);
+            } catch (const gs::AllocationRefused &error) {
                 require(error.fault() == gs::AllocationFault::no_room);
                 refused = true;
             }
             store.clear_failure();
             auto current = List::view(writer, list);
             require(gb::NumberAccess::raw(current.length()) == expected + (refused ? 0 : 1));
-            for (std::uint64_t at = 0; at < expected; ++at) { require(current.at(gl::ListIndex::at(at)) == at); }
+            for (std::uint64_t at = 0; at < expected; ++at) {
+                require(current.at(gl::ListIndex::at(at)) == at);
+            }
             require(List::view(writer, other).at(gl::ListIndex::first()) == 999);
             require(gb::NumberAccess::raw(List::view(snapshot, list).length()) == initial);
-            if (refused) { require(gb::NumberAccess::raw(List::append(writer, list, expected)) == expected); }
+            if (refused) {
+                require(gb::NumberAccess::raw(List::append(writer, list, expected)) == expected);
+            }
             const auto after = store.publish(std::move(writer));
             require(List::view(after, list).at(gl::ListIndex::at(expected)) == expected);
-            if (!refused) { saw_success = true; break; }
+            if (!refused) {
+                saw_success = true;
+                break;
+            }
         }
         require(saw_success);
     }
@@ -110,12 +133,18 @@ struct Record {
     static constexpr auto store_type = gs::ObjectType::named("testval");
     gb::Fixed<gb::WireU64> value{};
 };
-struct Large { std::array<std::uint64_t, 4> words; };
+
+struct Large {
+    std::array<std::uint64_t, 4> words;
+};
+
 struct NoDefault {
     std::uint64_t word;
     NoDefault() = delete;
+
     explicit NoDefault(std::uint64_t n) : word(n) {}
 };
+
 static void values_and_contracts() {
     using S = gs::TestStore;
     using Fixed = S::fixed_ref<Record>;
@@ -126,14 +155,16 @@ static void values_and_contracts() {
     using SmallList = gl::GrowList<S, std::uint8_t>;
     using NoDefaultList = gl::GrowList<S, NoDefault>;
     static_assert(!std::same_as<SmallList::Ref, LargeList::Ref>);
-    static_assert(!CanBorrowTemporary<SmallList, S::transaction> && !CanBorrowTemporary<SmallList, S::published>);
-    static_assert(!gb::StoreObject<SmallList::View> && !gb::StoreObject<typename SmallList::Domain::Location>);
+    static_assert(!CanBorrowTemporary<SmallList, S::transaction> &&
+                  !CanBorrowTemporary<SmallList, S::published>);
+    static_assert(!gb::StoreObject<SmallList::View> &&
+                  !gb::StoreObject<typename SmallList::Domain::Location>);
     using History = gl::GrowHistory<S, std::uint64_t, Copied>;
     S store;
     auto tx = store.begin();
     auto domain = gl::RadixSlots<S>::create(tx);
     auto fixed = Fixed::create(tx);
-    auto copied = Copied::create(tx, [](Record& r) { r.value = std::uint64_t{7}; });
+    auto copied = Copied::create(tx, [](Record &r) { r.value = std::uint64_t{7}; });
     auto fixed_list = FixedList::create(tx, domain);
     auto copied_list = CopiedList::create(tx, domain);
     auto large_list = LargeList::create(tx, domain);
@@ -143,7 +174,7 @@ static void values_and_contracts() {
     FixedList::append(tx, fixed_list, fixed.ref);
     FixedList::append(tx, fixed_list, Fixed::null());
     CopiedList::append(tx, copied_list, copied.ref);
-    Large large{{1,2,3,4}};
+    Large large{{1, 2, 3, 4}};
     LargeList::append(tx, large_list, large);
     SmallList::append(tx, small_list, std::uint8_t{0});
     NoDefault value(std::uint64_t{91});
@@ -152,38 +183,62 @@ static void values_and_contracts() {
     const auto before = store.publish(std::move(tx));
     require(FixedList::view(before, fixed_list).at(gl::ListIndex::first()) == fixed.ref);
     require(FixedList::view(before, fixed_list).at(gl::ListIndex::at(1)).is_null());
-    require(std::memcmp(&LargeList::view(before, large_list).at(gl::ListIndex::first()), &large, sizeof(large)) == 0);
+    require(std::memcmp(&LargeList::view(before, large_list).at(gl::ListIndex::first()), &large,
+                        sizeof(large)) == 0);
     require(SmallList::view(before, small_list).at(gl::ListIndex::first()) == 0);
     require(NoDefaultList::view(before, unusual).at(gl::ListIndex::first()).word == 91);
     auto writer = store.begin();
     copied.ref.write(writer).slot(&Record::value).store(gb::Fixed<gb::WireU64>(std::uint64_t{8}));
-    require(CopiedList::view(writer, copied_list).at(gl::ListIndex::first()).read(writer).value.value() == 8);
-    require(CopiedList::view(before, copied_list).at(gl::ListIndex::first()).read(before).value.value() == 7);
+    require(CopiedList::view(writer, copied_list)
+                .at(gl::ListIndex::first())
+                .read(writer)
+                .value.value() == 8);
+    require(CopiedList::view(before, copied_list)
+                .at(gl::ListIndex::first())
+                .read(before)
+                .value.value() == 7);
     require(History::view(writer, history).latest()->value().read(writer).value.value() == 8);
-    refuses<gl::InvalidListUse>(gl::ListFault::key_not_greater, [&] { History::append(writer, history, std::uint64_t{1}, copied.ref); });
+    refuses<gl::InvalidListUse>(gl::ListFault::key_not_greater, [&] {
+        History::append(writer, history, std::uint64_t{1}, copied.ref);
+    });
     History::append(writer, history, std::uint64_t{2}, Copied::null());
     require(History::view(writer, history).latest()->value().is_null());
-    refuses<gl::InvalidListUse>(gl::ListFault::index_past_length, [&] { SmallList::view(writer, small_list).at(gl::ListIndex::at(1)); });
-    refuses<gs::InvalidReference>(gs::ReferenceFault::null_reference, [&] { SmallList::view(writer, SmallList::Ref::null()); });
-    SmallList::view(writer, small_list).for_each([&](auto, auto) {
-        refuses<gl::InvalidListUse>(gl::ListFault::reentrant_append, [&] { SmallList::append(writer, small_list, std::uint8_t{1}); });
+    refuses<gl::InvalidListUse>(gl::ListFault::index_past_length, [&] {
+        SmallList::view(writer, small_list).at(gl::ListIndex::at(1));
     });
+    refuses<gs::InvalidReference>(gs::ReferenceFault::null_reference,
+                                  [&] { SmallList::view(writer, SmallList::Ref::null()); });
+    SmallList::view(writer, small_list).for_each([&](auto, auto) {
+        refuses<gl::InvalidListUse>(gl::ListFault::reentrant_append, [&] {
+            SmallList::append(writer, small_list, std::uint8_t{1});
+        });
+    });
+
     struct CallbackStop {};
+
     bool stopped = false;
-    try { SmallList::view(writer, small_list).for_each([](auto, auto) { throw CallbackStop{}; }); }
-    catch (const CallbackStop&) { stopped = true; }
+    try {
+        SmallList::view(writer, small_list).for_each([](auto, auto) { throw CallbackStop{}; });
+    } catch (const CallbackStop &) {
+        stopped = true;
+    }
     require(stopped);
     SmallList::append(writer, small_list, std::uint8_t{1});
-    refuses<gl::InvalidListUse>(gl::ListFault::impossible_shape, [] { static_cast<void>(gl::BranchWidth::children(3)); });
-    refuses<gl::InvalidListUse>(gl::ListFault::empty_length, [] { static_cast<void>(gl::ListLength::zero().last()); });
+    refuses<gl::InvalidListUse>(gl::ListFault::impossible_shape,
+                                [] { static_cast<void>(gl::BranchWidth::children(3)); });
+    refuses<gl::InvalidListUse>(gl::ListFault::empty_length,
+                                [] { static_cast<void>(gl::ListLength::zero().last()); });
     S foreign;
     auto foreign_tx = foreign.begin();
     auto foreign_value = Fixed::create(foreign_tx);
-    refuses<gs::InvalidReference>(gs::ReferenceFault::wrong_transaction, [&] { FixedList::append(writer, fixed_list, foreign_value.ref); });
+    refuses<gs::InvalidReference>(gs::ReferenceFault::wrong_transaction, [&] {
+        FixedList::append(writer, fixed_list, foreign_value.ref);
+    });
     require(gb::NumberAccess::raw(FixedList::view(writer, fixed_list).length()) == 2);
     auto closed = SmallList::view(writer, small_list);
     static_cast<void>(store.publish(std::move(writer)));
-    refuses<gs::InvalidTransaction>(gs::TransactionFault::not_open, [&] { static_cast<void>(closed.length()); });
+    refuses<gs::InvalidTransaction>(gs::TransactionFault::not_open,
+                                    [&] { static_cast<void>(closed.length()); });
 }
 
 static void radix_batch() {
@@ -226,21 +281,32 @@ static void metadata_failures_and_reads() {
         auto tx = store.begin();
         auto domain = gl::RadixSlots<S>::create(tx);
         auto ref = List::create(tx, domain, gl::BranchWidth::children(2));
-        for (std::uint64_t at = 0; at < 7; ++at) { List::append(tx, ref, at); }
+        for (std::uint64_t at = 0; at < 7; ++at) {
+            List::append(tx, ref, at);
+        }
         const auto before = store.publish(std::move(tx));
         auto writer = store.begin();
         List::append(writer, ref, std::uint64_t{7});
         begin_allocation_probe(gs::CreationOrdinal::of(failure));
         bool refused = false;
-        try { List::append(writer, ref, std::uint64_t{8}); }
-        catch (const std::bad_alloc&) { refused = true; }
-        catch (const gs::AllocationRefused& error) { require(error.fault() == gs::AllocationFault::no_room); refused = true; }
+        try {
+            List::append(writer, ref, std::uint64_t{8});
+        } catch (const std::bad_alloc &) {
+            refused = true;
+        } catch (const gs::AllocationRefused &error) {
+            require(error.fault() == gs::AllocationFault::no_room);
+            refused = true;
+        }
         static_cast<void>(end_allocation_probe());
         auto current = List::view(writer, ref);
         require(gb::NumberAccess::raw(current.length()) == (refused ? 8 : 9));
-        for (std::uint64_t at = 0; at < 8; ++at) { require(current.at(gl::ListIndex::at(at)) == at); }
+        for (std::uint64_t at = 0; at < 8; ++at) {
+            require(current.at(gl::ListIndex::at(at)) == at);
+        }
         require(gb::NumberAccess::raw(List::view(before, ref).length()) == 7);
-        if (refused) { List::append(writer, ref, std::uint64_t{8}); }
+        if (refused) {
+            List::append(writer, ref, std::uint64_t{8});
+        }
         const auto snapshot = store.publish(std::move(writer));
         auto view = List::view(snapshot, ref);
         begin_allocation_probe();
@@ -248,8 +314,12 @@ static void metadata_failures_and_reads() {
         view.for_each([&](auto, auto value) { sum += value; });
         const auto boundary = view.partition_point([](auto value) { return value < 4; });
         const auto allocations = end_allocation_probe();
-        require(sum == 36 && gb::NumberAccess::raw(boundary) == 4 && gb::NumberAccess::raw(allocations) == 0);
-        if (!refused) { succeeded = true; break; }
+        require(sum == 36 && gb::NumberAccess::raw(boundary) == 4 &&
+                gb::NumberAccess::raw(allocations) == 0);
+        if (!refused) {
+            succeeded = true;
+            break;
+        }
     }
     require(succeeded);
 }
@@ -263,18 +333,26 @@ static void history_failures() {
         auto tx = store.begin();
         auto domain = History::Domain::create(tx);
         auto history = History::create(tx, domain, gl::BranchWidth::children(2));
-        for (std::uint64_t key = 1; key <= 5; key += 2) { History::append(tx, history, key, key); }
+        for (std::uint64_t key = 1; key <= 5; key += 2) {
+            History::append(tx, history, key, key);
+        }
         const auto before = store.publish(std::move(tx));
         auto writer = store.begin();
         History::append(writer, history, std::uint64_t{7}, std::uint64_t{7});
         store.fail_creation(gs::CreationOrdinal::of(failure));
         bool failed = false;
-        try { History::append(writer, history, std::uint64_t{9}, std::uint64_t{9}); }
-        catch (const gs::AllocationRefused& error) { require(error.fault() == gs::AllocationFault::no_room); failed = true; }
+        try {
+            History::append(writer, history, std::uint64_t{9}, std::uint64_t{9});
+        } catch (const gs::AllocationRefused &error) {
+            require(error.fault() == gs::AllocationFault::no_room);
+            failed = true;
+        }
         store.clear_failure();
         require(History::view(writer, history).latest()->key() == (failed ? 7 : 9));
         require(History::view(before, history).latest()->key() == 5);
-        if (failed) { History::append(writer, history, std::uint64_t{8}, std::uint64_t{8}); }
+        if (failed) {
+            History::append(writer, history, std::uint64_t{8}, std::uint64_t{8});
+        }
         const auto after = store.publish(std::move(writer));
         auto view = History::view(after, history);
         begin_allocation_probe();
@@ -283,20 +361,28 @@ static void history_failures() {
         std::uint64_t count = 0;
         view.for_each_key([&](auto) { ++count; });
         const auto allocations = end_allocation_probe();
-        require(latest && predecessor && predecessor->key() == 7 && count == 5 && gb::NumberAccess::raw(allocations) == 0);
-        if (!failed) { succeeded = true; break; }
+        require(latest && predecessor && predecessor->key() == 7 && count == 5 &&
+                gb::NumberAccess::raw(allocations) == 0);
+        if (!failed) {
+            succeeded = true;
+            break;
+        }
     }
     require(succeeded);
 }
 
 using FacadeList = gl::GrowList<gs::TestStore, std::uint64_t>;
+
 struct Owner {
     static constexpr auto store_type = gs::ObjectType::named("gowner");
     FacadeList::StoredRef list;
 };
+
 namespace gyldan::store {
-template<> struct ObjectLayout<::Owner, TestStore> : MemberLayout<::Owner, TestStore, &::Owner::list> {};
-}
+template <>
+struct ObjectLayout<::Owner, TestStore> : MemberLayout<::Owner, TestStore, &::Owner::list> {};
+} // namespace gyldan::store
+
 static void stored_facades_and_immutable_branches() {
     using S = gs::TestStore;
     using List = FacadeList;
@@ -312,28 +398,44 @@ static void stored_facades_and_immutable_branches() {
     require(owner.ref.read(tx)->list.load(tx).is_null());
     auto assignment = List::StoredRef::prepare_assign(owner.object.slot(&Owner::list), list);
     std::move(assignment).install();
-    for (std::uint64_t at = 0; at < 16; ++at) { List::append(tx, list, at); }
+    for (std::uint64_t at = 0; at < 16; ++at) {
+        List::append(tx, list, at);
+    }
     const auto before = store.publish(std::move(tx));
     const auto saved = store.image();
     auto writer = store.begin();
-    const auto head_copies = gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).first_copies);
-    const auto domain_copies = gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).first_copies);
-    for (std::uint64_t at = 16; at < 64; ++at) { List::append(writer, list, at); }
-    require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).first_copies) - head_copies == 1);
-    require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).first_copies) - domain_copies == 1);
+    const auto head_copies =
+        gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).first_copies);
+    const auto domain_copies =
+        gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).first_copies);
+    for (std::uint64_t at = 16; at < 64; ++at) {
+        List::append(writer, list, at);
+    }
+    require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).first_copies) -
+                head_copies ==
+            1);
+    require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).first_copies) -
+                domain_copies ==
+            1);
     const auto current = store.image();
-    for (const auto& image : saved) {
-        if (image.bytes.size() < sizeof(gl::detail::BranchHeader)) { continue; }
+    for (const auto &image : saved) {
+        if (image.bytes.size() < sizeof(gl::detail::BranchHeader)) {
+            continue;
+        }
         gb::Fixed<gb::WireU64> kind;
         std::memcpy(&kind, image.bytes.data(), sizeof(kind));
-        if (kind.value() != gl::detail::branch_kind) { continue; }
-        const auto found = std::find_if(current.begin(), current.end(), [&](const auto& item) { return item.position == image.position; });
+        if (kind.value() != gl::detail::branch_kind) {
+            continue;
+        }
+        const auto found = std::find_if(current.begin(), current.end(), [&](const auto &item) {
+            return item.position == image.position;
+        });
         require(found != current.end() && found->bytes == image.bytes);
     }
     auto clone = OwnerRef::copy(writer, *owner.ref.read(before));
     auto loaded = clone.ref.read(writer)->list.load(writer);
     require(loaded == list && gb::NumberAccess::raw(List::view(writer, loaded).length()) == 64);
-    clone.object.with_object([&](Owner& object) { object.list.clear(writer); });
+    clone.object.with_object([&](Owner &object) { object.list.clear(writer); });
     require(clone.ref.read(writer)->list.load(writer).is_null());
     require(owner.ref.read(before)->list.load(before) == list);
 }
@@ -341,22 +443,28 @@ static void stored_facades_and_immutable_branches() {
 static void widths_and_large_growth() {
     using S = gs::PlainStore;
     using List = gl::GrowList<S, std::uint64_t>;
-    for (const auto width : std::array<std::uint64_t, 8>{2,4,8,16,32,64,128,256}) {
+    for (const auto width : std::array<std::uint64_t, 8>{2, 4, 8, 16, 32, 64, 128, 256}) {
         S store;
         auto tx = store.begin();
         auto domain = List::Domain::create(tx);
         auto ref = List::create(tx, domain, gl::BranchWidth::children(width));
-        for (std::uint64_t at = 0; at < width; ++at) { List::append(tx, ref, at); }
+        for (std::uint64_t at = 0; at < width; ++at) {
+            List::append(tx, ref, at);
+        }
         auto captured = List::view(tx, ref);
         const auto count = width * width + 3;
-        for (auto at = width; at < count; ++at) { List::append(tx, ref, at); }
+        for (auto at = width; at < count; ++at) {
+            List::append(tx, ref, at);
+        }
         require(gb::NumberAccess::raw(captured.length()) == width);
         require(captured.at(gl::ListIndex::at(width - 1)) == width - 1);
         const auto snapshot = store.publish(std::move(tx));
         auto view = List::view(snapshot, ref);
-        for (const auto at : std::array<std::uint64_t, 6>{0, width - 1, width, width * width - 1, width * width, count - 1}) {
+        for (const auto at : std::array<std::uint64_t, 6>{0, width - 1, width, width * width - 1,
+                                                          width * width, count - 1}) {
             require(view.at(gl::ListIndex::at(at)) == at);
-            require(gb::NumberAccess::raw(view.partition_point([&](auto value) { return value < at; })) == at);
+            require(gb::NumberAccess::raw(
+                        view.partition_point([&](auto value) { return value < at; })) == at);
         }
         require(gb::NumberAccess::raw(view.partition_point([](auto) { return true; })) == count);
     }
@@ -371,11 +479,14 @@ static void damaged_branches() {
         auto domain = List::Domain::create(tx);
         const auto first_branch = gl::SlotId::at(domain.read(tx).next.value());
         auto ref = List::create(tx, domain, gl::BranchWidth::children(2));
-        for (std::uint64_t at = 0; at < 4; ++at) { List::append(tx, ref, at); }
+        for (std::uint64_t at = 0; at < 4; ++at) {
+            List::append(tx, ref, at);
+        }
         auto slot = List::Domain::find(tx, domain, first_branch);
         require(slot.has_value());
         if (corruption == 3) {
-            auto short_node = S::fixed_ref<std::byte>::allocate(tx, gb::ByteCount::bytes(8), gb::Alignment::word());
+            auto short_node = S::fixed_ref<std::byte>::allocate(tx, gb::ByteCount::bytes(8),
+                                                                gb::Alignment::word());
             typename List::Domain::Edit edit(tx, domain);
             edit.set(first_branch, gl::detail::Slot<S>::allocation(short_node.ref));
             std::move(edit).commit();
@@ -383,16 +494,22 @@ static void damaged_branches() {
             slot->target.write_bytes(tx).with_bytes([&](auto bytes) {
                 gl::detail::BranchHeader header;
                 std::memcpy(&header, bytes.data(), sizeof(header));
-                if (corruption == 0) { header.kind = std::uint64_t{0}; }
-                else if (corruption == 1) { header.width = std::uint64_t{4}; }
-                else { header.first_index = std::uint64_t{999}; }
+                if (corruption == 0) {
+                    header.kind = std::uint64_t{0};
+                } else if (corruption == 1) {
+                    header.width = std::uint64_t{4};
+                } else {
+                    header.first_index = std::uint64_t{999};
+                }
                 std::memcpy(bytes.data(), &header, sizeof(header));
             });
         }
         bool refused = false;
-        try { static_cast<void>(List::view(tx, ref).at(gl::ListIndex::first())); }
-        catch (const gb::Damaged& error) {
-            require(error.reason() == (corruption == 0 ? gb::Damage::unknown_kind : gb::Damage::inconsistent));
+        try {
+            static_cast<void>(List::view(tx, ref).at(gl::ListIndex::first()));
+        } catch (const gb::Damaged &error) {
+            require(error.reason() ==
+                    (corruption == 0 ? gb::Damage::unknown_kind : gb::Damage::inconsistent));
             refused = true;
         }
         require(refused);
@@ -411,36 +528,59 @@ static void constant_latest() {
     std::uint64_t head_reads = 0;
     for (std::uint64_t at = 0; at <= 4096; ++at) {
         List::append(tx, growing, at);
-        if (at != 0 && at != 64 && at != 4096) { continue; }
-        const auto radix_before = gb::NumberAccess::raw(store.counts(gs::ObjectType::named("radix")).reads);
-        const auto heads_before = gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).reads);
-        const auto domains_before = gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).reads);
+        if (at != 0 && at != 64 && at != 4096) {
+            continue;
+        }
+        const auto radix_before =
+            gb::NumberAccess::raw(store.counts(gs::ObjectType::named("radix")).reads);
+        const auto heads_before =
+            gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).reads);
+        const auto domains_before =
+            gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).reads);
         const auto large = List::view(tx, growing);
         require(large.at(*large.last()) == at);
         const auto recent = List::view(tx, small);
         require(recent.at(*recent.last()) == 999);
-        const auto heads = gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).reads) - heads_before;
-        require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("radix")).reads) - radix_before == 2);
-        require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).reads) == domains_before);
-        if (at == 0) { head_reads = heads; } else { require(heads == head_reads); }
+        const auto heads =
+            gb::NumberAccess::raw(store.counts(gs::ObjectType::named("ghead")).reads) -
+            heads_before;
+        require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("radix")).reads) -
+                    radix_before ==
+                2);
+        require(gb::NumberAccess::raw(store.counts(gs::ObjectType::named("gslots")).reads) ==
+                domains_before);
+        if (at == 0) {
+            head_reads = heads;
+        } else {
+            require(heads == head_reads);
+        }
     }
 }
 
-template<class Width> void radix_batch_width() {
+template <class Width> void radix_batch_width() {
     using S = gs::TestStore;
     using Map = gyldan::radix_map::RadixMap<S, gl::SlotId, std::uint64_t, Width>;
     S store;
     auto tx = store.begin();
     typename Map::Batch batch(tx, Map::empty());
-    const std::array<std::uint64_t, 5> keys{0, 1, 64, std::uint64_t{1} << 63, std::numeric_limits<std::uint64_t>::max()};
-    for (auto key : keys) { batch.set(gl::SlotId::at(key), key); }
+    const std::array<std::uint64_t, 5> keys{0, 1, 64, std::uint64_t{1} << 63,
+                                            std::numeric_limits<std::uint64_t>::max()};
+    for (auto key : keys) {
+        batch.set(gl::SlotId::at(key), key);
+    }
     batch.set(gl::SlotId::at(1), std::uint64_t{99});
     auto root = std::move(batch).commit();
-    for (auto key : keys) { require(Map::find(tx, root, gl::SlotId::at(key)) == (key == 1 ? 99 : key)); }
-    refuses<gyldan::radix_map::InvalidBatchUse>(gyldan::radix_map::BatchFault::already_committed,
+    for (auto key : keys) {
+        require(Map::find(tx, root, gl::SlotId::at(key)) == (key == 1 ? 99 : key));
+    }
+    refuses<gyldan::radix_map::InvalidBatchUse>(
+        gyldan::radix_map::BatchFault::already_committed,
         [&] { batch.set(gl::SlotId::at(2), std::uint64_t{2}); });
 }
-struct RadixWidth128 { static constexpr auto value = gyldan::radix_map::NodeWidth::entries(128); };
+
+struct RadixWidth128 {
+    static constexpr auto value = gyldan::radix_map::NodeWidth::entries(128);
+};
 
 int main() {
     install_probe_termination_diagnostics();
@@ -466,9 +606,10 @@ int main() {
         gl::model_test::HistoryAgainstModel<gs::BasicWorld<gs::PlainStore>>::run();
         gl::model_test::HistoryAgainstModel<gs::BasicWorld<gs::TestStore>>::run();
         widths_and_large_growth();
-        std::cout << "list/history snapshots, captured views, partition boundaries and rollback passed\n";
+        std::cout
+            << "list/history snapshots, captured views, partition boundaries and rollback passed\n";
         return 0;
-    } catch (const std::exception& error) {
+    } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
     }
