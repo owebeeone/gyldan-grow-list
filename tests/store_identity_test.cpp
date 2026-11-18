@@ -2,7 +2,7 @@
 #include <iostream>
 #include <stdexcept>
 
-#include <gyldan/grow_list/grow_list.h>
+#include <gyldan/grow_list/grow_history.h>
 #include <gyldan/object_table/testing/world.h>
 #include <gyldan/store/plain_store.h>
 
@@ -28,10 +28,36 @@ void refuses_reentrant_append(Store::transaction &tx, List::Ref list) {
     }
     throw std::runtime_error("append to the list being traversed was accepted");
 }
+
+void publishes_fixed_history_payload() {
+    namespace gb = gyldan::base;
+    using Bytes = Store::fixed_ref<std::byte>;
+    using History = gl::GrowHistory<Store, std::uint64_t, Bytes>;
+
+    Owner owner;
+    auto initial = owner.begin();
+    const auto history = History::create(initial, History::Domain::create(initial));
+    auto payload = Bytes::allocate(initial, gb::ByteCount::bytes(1), gb::Alignment::word());
+    payload.object.with_bytes([](auto bytes) { bytes.front() = std::byte{42}; });
+    History::append(initial, history, std::uint64_t{1}, payload.ref);
+    const auto first = owner.publish(std::move(initial));
+
+    auto writer = owner.begin();
+    const auto retained = History::view(first, history).latest();
+    require(retained.has_value(), "history did not publish its first record");
+    History::append(writer, history, std::uint64_t{2}, retained->value());
+    const auto second = owner.publish(std::move(writer));
+    const auto record = History::view(second, history).latest();
+    require(record && record->key() == 2, "history did not publish its second record");
+    const auto bytes = record->value().read_bytes(second);
+    require(bytes.size() == 1 && bytes.front() == std::byte{42},
+            "history did not publish the prepared fixed-reference slot");
+}
 } // namespace
 
 int main() {
     try {
+        publishes_fixed_history_payload();
         Owner first;
         Owner second;
         auto seed = first.begin();

@@ -98,46 +98,47 @@ template <class S> class PreparedWrite<S, grow_list::detail::StoredSlot<S>> {
     using Value = grow_list::detail::Slot<S>;
     typename S::lease_context context_;
     Field *field_;
-    Value value_;
-    grow_list::detail::InlineBytes bytes_{};
+    // Capture the provider encoding while the destination transaction is live.
+    Field encoded_{};
 
   public:
     PreparedWrite(typename S::lease_context context, Field *field, const Value &value)
-        : context_(std::move(context)), field_(field), value_(value) {
+        : context_(std::move(context)), field_(field) {
         context_.validate();
         if (value.kind == grow_list::detail::SlotKind::allocation) {
-            context_.validate_assignment(value.target);
+            auto &target = *std::construct_at(&encoded_.payload.target);
+            if constexpr (requires { target.capture_assignment(context_, value.target); }) {
+                target.capture_assignment(context_, value.target);
+            } else {
+                context_.validate_assignment(value.target);
+                target.install(value.target);
+            }
         } else if (value.kind == grow_list::detail::SlotKind::inline_value) {
             if (value.data == nullptr) {
                 throw base::Damaged(base::Damage::inconsistent);
             }
-            std::memcpy(bytes_.data(), value.data, bytes_.size());
+            auto &bytes = encoded_.payload.bytes;
+            std::memcpy(bytes.data(), value.data, bytes.size());
         } else if (value.kind != grow_list::detail::SlotKind::empty) {
             throw base::Damaged(base::Damage::unknown_kind);
         }
+        encoded_.kind = static_cast<std::uint64_t>(value.kind);
     }
 
     PreparedWrite(const PreparedWrite &) = delete;
     PreparedWrite &operator=(const PreparedWrite &) = delete;
 
     PreparedWrite(PreparedWrite &&other) noexcept
-        : context_(std::move(other.context_)), field_(std::exchange(other.field_, nullptr)),
-          value_(std::move(other.value_)), bytes_(other.bytes_) {}
+        : context_(std::move(other.context_)), field_(std::exchange(other.field_, nullptr)) {
+        LayoutAccess::clone_field(encoded_, other.encoded_);
+    }
 
     void install() && noexcept {
         if (field_ == nullptr) {
             std::terminate();
         }
-        if (value_.kind == grow_list::detail::SlotKind::allocation) {
-            std::construct_at(&field_->payload.target);
-            field_->payload.target.install(value_.target);
-        } else {
-            std::construct_at(&field_->payload.bytes);
-            // memcpy establishes implicit-lifetime inline entry objects in
-            // the aligned byte-array storage; an array copy alone would not.
-            std::memcpy(field_->payload.bytes.data(), bytes_.data(), bytes_.size());
-        }
-        field_->kind = static_cast<std::uint64_t>(value_.kind);
+        // clone_field also begins the lifetime of inline entries in the holder.
+        LayoutAccess::clone_field(*field_, encoded_);
         context_.assigned(field_);
         field_ = nullptr;
     }
