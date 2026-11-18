@@ -51,6 +51,23 @@ if(GYLDAN_GROW_LIST_BUILD_TESTS)
     endif()
     add_test(NAME GrowList.production COMMAND grow_tests)
     set_tests_properties(GrowList.production PROPERTIES TIMEOUT 300)
+    # Exercise colliding store-local IDs with a real copying-store adapter.
+    if(NOT TARGET gyldan::object_table AND
+       NOT EXISTS "${GYLDAN_DEPENDENCY_ROOT}/gyldan-object-table/include/gyldan/object_table/testing/world.h")
+        find_package(gyldan-object-table CONFIG QUIET)
+    endif()
+    if(TARGET gyldan::object_table OR
+       EXISTS "${GYLDAN_DEPENDENCY_ROOT}/gyldan-object-table/include/gyldan/object_table/testing/world.h")
+        add_executable(grow_list_store_identity_test tests/store_identity_test.cpp)
+        target_link_libraries(grow_list_store_identity_test PRIVATE gyldan::grow_list)
+        if(TARGET gyldan::object_table)
+            target_link_libraries(grow_list_store_identity_test PRIVATE gyldan::object_table)
+        else()
+            target_include_directories(grow_list_store_identity_test PRIVATE
+                "${GYLDAN_DEPENDENCY_ROOT}/gyldan-object-table/include")
+        endif()
+        add_test(NAME GrowList.store_identity COMMAND grow_list_store_identity_test)
+    endif()
     if(GYLDAN_GROW_LIST_BUILD_EXPERIMENTS)
         add_test(NAME ImmutableSlots.small COMMAND grow_slot_experiment --small)
         find_package(Python3 COMPONENTS Interpreter QUIET)

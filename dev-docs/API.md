@@ -151,8 +151,12 @@ history and other lists unchanged; unreachable private allocations may remain
 until provider abandonment/reclamation. Next-ID state advances only at commit.
 
 Reentrant append to the same list from a traversal or partition callback is
-refused. A stack-local guard with a thread-local linked head detects this
-without allocating. Callbacks must not publish, abandon or otherwise invalidate
+refused, including when the traversal uses a published view and the append
+uses a writer in the same store. The guard compares both the list reference
+and the store owner, so another store can hold a distinct list with the same
+local ID. The transaction and published view supply the same store identity
+through `owner()`. The stack-local guard detects this without allocating.
+Callbacks must not publish, abandon or otherwise invalidate
 their transaction while the operation is active. These structures have one
 writer per transaction; published reads need no list locks.
 

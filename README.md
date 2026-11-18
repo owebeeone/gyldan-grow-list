@@ -77,8 +77,11 @@ one or 64 appends per transaction. The radix width stays at its actual default
 The same fixture can be checked across machines using GCI:
 
 ```sh
-gyldan-gci --repo . --dependency gyldan-radix-map=../gyldan-radix-map --dependency gyldan-store=../gyldan-store --dependency gyldan-base=../gyldan-base --dependency gyldan-testing=../gyldan-testing --parallel
+gyldan-gci --repo . --dependency gyldan-radix-map=../gyldan-radix-map --dependency gyldan-store=../gyldan-store --dependency gyldan-base=../gyldan-base --dependency gyldan-testing=../gyldan-testing --dependency gyldan-object-table=../gyldan-object-table --parallel
 ```
+
+The Object Table dependency is only for the regression that exercises
+matching list IDs in independent stores.
 
 GCI runs the small CTest case in Debug and Release. The full allocation run is
 separate and retains many old radix allocations; it requires substantially

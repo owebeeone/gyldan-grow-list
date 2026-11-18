@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <variant>
@@ -177,11 +178,13 @@ class GrowList {
 
   private:
     struct ReadGuard {
+        const void *owner;
         Ref ref;
         const ReadGuard *previous;
         static inline thread_local const ReadGuard *active = nullptr;
 
-        explicit ReadGuard(Ref value) : ref(value), previous(active) {
+        ReadGuard(const void *store_owner, Ref value)
+            : owner(store_owner), ref(value), previous(active) {
             active = this;
         }
 
@@ -189,9 +192,9 @@ class GrowList {
             active = previous;
         }
 
-        static bool contains(Ref value) {
+        static bool contains(const void *store_owner, Ref value) {
             for (auto *at = active; at != nullptr; at = at->previous) {
-                if (at->ref == value) {
+                if (at->owner == store_owner && at->ref == value) {
                     return true;
                 }
             }
@@ -383,8 +386,8 @@ class GrowList {
         }
 
         template <class Visit> void for_each(Visit &&visit) const {
-            ReadGuard guard(ref_);
-            context([&](const auto &) {
+            context([&](const auto &tx) {
+                ReadGuard guard(std::addressof(tx.owner()), ref_);
                 for (auto index : length_) {
                     std::invoke(visit, index, at(index));
                 }
@@ -392,8 +395,8 @@ class GrowList {
         }
 
         template <class Meets> ListIndex partition_point(Meets &&meets) const {
-            ReadGuard guard(ref_);
             return context([&](const auto &tx) {
+                ReadGuard guard(std::addressof(tx.owner()), ref_);
                 if (length_.is_zero()) {
                     return ListIndex::first();
                 }
@@ -452,7 +455,8 @@ class GrowList {
     template <class Transaction> static View view(const Transaction &&, Ref) = delete;
 
     static ListIndex append(typename S::transaction &tx, Ref ref, const Entry &entry) {
-        if (ReadGuard::contains(ref)) {
+        static_cast<void>(tx.number());
+        if (ReadGuard::contains(std::addressof(tx.owner()), ref)) {
             throw InvalidListUse(ListFault::reentrant_append);
         }
         const auto &old = ref.raw().read(tx);
