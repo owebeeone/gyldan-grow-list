@@ -11,11 +11,10 @@ import sys
 
 
 class Radix:
-    width = 64
-    branch_bytes = 544
-    leaf_bytes = 1064
-
-    def __init__(self):
+    def __init__(self, width):
+        self.width = width
+        self.branch_bytes = 32 + 8 * width
+        self.leaf_bytes = 32 + 8 * ((width + 63) // 64) + 16 * width
         self.height = 0
         self.owners = {}
         self.fresh_branches = self.fresh_leaves = 0
@@ -62,8 +61,8 @@ class Radix:
         return self.branches * self.branch_bytes + self.leaves * self.leaf_bytes
 
 
-def predict(width, count, batch):
-    radix = Radix()
+def predict(width, count, batch, radix_width):
+    radix = Radix(radix_width)
     branches = {}
     next_id = 4
 
@@ -131,6 +130,8 @@ def predict(width, count, batch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--appends', type=int, default=65536)
+    parser.add_argument('--radix-width', type=int, choices=(8, 64), default=64,
+                        help='Fanout to model')
     parser.add_argument('--check', help='Check every completed row of the real C++ CSV')
     parser.add_argument('--check-executable', help='Run the small C++ case and check its CSV')
     args = parser.parse_args()
@@ -147,13 +148,14 @@ def main():
         if not rows:
             raise AssertionError('No C++ measurements supplied')
         for row in rows:
-            expected = predict(int(row['grow_width']), int(row['appends']), int(row['batch']))
+            expected = predict(int(row['grow_width']), int(row['appends']),
+                               int(row['batch']), args.radix_width)
             for field, actual in row.items():
                 if int(actual) != expected[field]:
                     raise AssertionError((field, actual, expected[field], row))
         print(f'{len(rows)} completed C++ cases agree exactly with the ownership model')
     else:
-        rows = [predict(width, args.appends, batch)
+        rows = [predict(width, args.appends, batch, args.radix_width)
                 for batch in (1, 64) for width in (2, 16, 64, 256)]
         writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator='\n')
         writer.writeheader()

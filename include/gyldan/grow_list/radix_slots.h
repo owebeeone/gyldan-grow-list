@@ -7,8 +7,8 @@
 #include <gyldan/radix_map/radix_map.h>
 
 namespace gyldan::grow_list::detail {
-template <class S> struct SlotState {
-    using Map = radix_map::RadixMap<S, SlotId, Slot<S>>;
+template <class S, class Width> struct SlotState {
+    using Map = radix_map::RadixMap<S, SlotId, Slot<S>, Width>;
     static constexpr auto store_type = store::ObjectType::named("gslots");
     typename Map::StoredRoot root;
     Word next{std::uint64_t{1}};
@@ -16,17 +16,18 @@ template <class S> struct SlotState {
 } // namespace gyldan::grow_list::detail
 
 namespace gyldan::store {
-template <class S>
-struct ObjectLayout<grow_list::detail::SlotState<S>, S>
-    : MemberLayout<grow_list::detail::SlotState<S>, S, &grow_list::detail::SlotState<S>::root,
-                   &grow_list::detail::SlotState<S>::next> {};
+template <class S, class Width>
+struct ObjectLayout<grow_list::detail::SlotState<S, Width>, S>
+    : MemberLayout<grow_list::detail::SlotState<S, Width>, S,
+                   &grow_list::detail::SlotState<S, Width>::root,
+                   &grow_list::detail::SlotState<S, Width>::next> {};
 } // namespace gyldan::store
 
 namespace gyldan::grow_list {
 // One instance per allocation/ID domain; multiple lists and entry types share
 // its radix root. Production owners supply and store its Ref explicitly.
-template <store::CopyingStore S> class RadixSlots {
-    using State = detail::SlotState<S>;
+template <store::CopyingStore S, class Width = radix_map::DirectoryWidth> class RadixSlots {
+    using State = detail::SlotState<S, Width>;
     using Map = typename State::Map;
 
   public:
