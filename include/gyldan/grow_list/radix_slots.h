@@ -4,11 +4,11 @@
 #include <tuple>
 #include <gyldan/grow_list/detail/slot.h>
 #include <gyldan/grow_list/types.h>
-#include <gyldan/radix_map/radix_map.h>
+#include <gyldan/radix_map/runtime_radix_map.h>
 
 namespace gyldan::grow_list::detail {
 template <class S, class Width> struct SlotState {
-    using Map = radix_map::RadixMap<S, SlotId, Slot<S>, Width>;
+    using Map = radix_map::MapForWidth<S, SlotId, Slot<S>, Width>;
     static constexpr auto store_type = store::ObjectType::named("gslots");
     typename Map::StoredRoot root;
     Word next{std::uint64_t{1}};
@@ -35,6 +35,12 @@ template <store::CopyingStore S, class Width = radix_map::DirectoryWidth> class 
     using StoredRef = typename S::template stored_ref<State>;
     using Value = detail::Slot<S>;
     using Location = typename Map::Location;
+
+    static base::ByteCount allocation_size(radix_map::NodeOptions options)
+        requires std::same_as<Width, radix_map::RuntimeWidth>
+    {
+        return Map::allocation_size(options);
+    }
 
     class StoredLocation {
         friend struct store::LayoutAccess;
